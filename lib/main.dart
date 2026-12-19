@@ -57,14 +57,32 @@ class DemandSpot {
 
   static String inferGu(String dong, String? rawGu) {
     if (rawGu != null && rawGu.trim().isNotEmpty) return rawGu.trim();
-    if (RegExp(r'구월|간석|만수|장수|서창|운연|남촌|도림|논현|고잔|소래').hasMatch(dong)) return '남동구';
-    if (RegExp(r'주안|숭의|용현|학익|도화|문학|관교|제물포|인하').hasMatch(dong)) return '미추홀구';
-    if (RegExp(r'옥련|선학|연수|청학|동춘|송도').hasMatch(dong)) return '연수구';
-    if (RegExp(r'부평|산곡|청천|갈산|삼산|부개|일신|십정|굴포|동암').hasMatch(dong)) return '부평구';
-    if (RegExp(r'효성|계산|작전|서운|임학|용종|병방|방축|박촌|귤현|계양').hasMatch(dong)) return '계양구';
-    if (RegExp(r'석남|가정|신현|원창|가좌|검암|경서|연희|청라|검단|마전|당하|원당|불로|오류|왕길').hasMatch(dong)) return '서구';
-    if (RegExp(r'신포|연안|신흥|도원|율목|동인천|북성|송월|영종|운서|운남|운북|을왕|용유|공항').hasMatch(dong)) return '중구';
-    if (RegExp(r'만석|화수|송현|화평|창영|금곡|송림').hasMatch(dong)) return '동구';
+    if (RegExp(r'구월|간석|만수|장수|서창|운연|남촌|도림|논현|고잔|소래').hasMatch(dong)) {
+      return '남동구';
+    }
+    if (RegExp(r'주안|숭의|용현|학익|도화|문학|관교|제물포|인하').hasMatch(dong)) {
+      return '미추홀구';
+    }
+    if (RegExp(r'옥련|선학|연수|청학|동춘|송도').hasMatch(dong)) {
+      return '연수구';
+    }
+    if (RegExp(r'부평|산곡|청천|갈산|삼산|부개|일신|십정|굴포|동암').hasMatch(dong)) {
+      return '부평구';
+    }
+    if (RegExp(r'효성|계산|작전|서운|임학|용종|병방|방축|박촌|귤현|계양').hasMatch(dong)) {
+      return '계양구';
+    }
+    if (RegExp(r'석남|가정|신현|원창|가좌|검암|경서|연희|청라|검단|마전|당하|원당|불로|오류|왕길')
+        .hasMatch(dong)) {
+      return '서구';
+    }
+    if (RegExp(r'신포|연안|신흥|도원|율목|동인천|북성|송월|영종|운서|운남|운북|을왕|용유|공항')
+        .hasMatch(dong)) {
+      return '중구';
+    }
+    if (RegExp(r'만석|화수|송현|화평|창영|금곡|송림').hasMatch(dong)) {
+      return '동구';
+    }
     return '기타';
   }
 
@@ -104,7 +122,7 @@ class DemandRadarPage extends StatefulWidget {
 
 class _DemandRadarPageState extends State<DemandRadarPage> {
   // ★ 아래 따옴표 안에 발급받으신 공공데이터포털(기상청) 일반 인증키를 붙여넣으세요.
-  static const String _kmaKey = '265f6464a34689202ee5067292ecee60ff3f063e3710732d3d7298094b852aad';
+  static const String _kmaKey = '여기에_인증키_입력';
 
   static const double _distancePenaltyPerKm = 6.0;
   static const double _nearbyFilterRadiusKm = 5.0;
@@ -164,7 +182,7 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
   Future<void> _refreshAll() async {
     setState(() => _isLoading = true);
     await _getCurrentLocation();
-    if (_kmaKey.trim().isNotEmpty && _kmaKey != '여기에_인증키_입력') {
+    if (_kmaKey.trim().isNotEmpty && _kmaKey != '265f6464a34689202ee5067292ecee60ff3f063e3710732d3d7298094b852aad') {
       await _fetchKmaWeather();
     }
     _recalculateScores();
@@ -222,7 +240,8 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
     final double olonRad = olon * degrad;
     final double olatRad = olat * degrad;
 
-    double sn = tan(pi * 0.25 + slat2Rad * 0.5) / tan(pi * 0.25 + slat1Rad * 0.5);
+    double sn =
+        tan(pi * 0.25 + slat2Rad * 0.5) / tan(pi * 0.25 + slat1Rad * 0.5);
     sn = log(cos(slat1Rad) / cos(slat2Rad)) / log(sn);
     double sf = tan(pi * 0.25 + slat1Rad * 0.5);
     sf = pow(sf, sn) * cos(slat1Rad) / sn;
@@ -402,7 +421,7 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text('${selectedSpot.dong} ·${selectedSpot.name}'),
+        title: Text('${selectedSpot.dong} · ${selectedSpot.name}'),
         content: SizedBox(
           width: double.maxFinite,
           child: Column(
@@ -426,7 +445,7 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
                             color: const Color(0xFF334155),
                             margin: const EdgeInsets.only(bottom: 8),
                             child: ListTile(
-                              title: Text('${nSpot.dong} ·${nSpot.name}'),
+                              title: Text('${nSpot.dong} · ${nSpot.name}'),
                               subtitle: Text(
                                 '${nSpot.gu} · 거점 간 ${info.distFromSelected.toStringAsFixed(1)}km',
                               ),
@@ -479,9 +498,10 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
         backgroundColor: const Color(0xFF1E293B),
         actions: [
           IconButton(
-              icon: const Icon(Icons.refresh),
-              onPressed: _refreshAll,
-              tooltip: '새로고침'),
+            icon: const Icon(Icons.refresh),
+            onPressed: _refreshAll,
+            tooltip: '새로고침',
+          ),
         ],
       ),
       body: Column(
@@ -494,21 +514,23 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '기준: $_updatedPeriod  |  현재 ${now.hour}시  \vert{}  표시 ${visibleSpots.length}곳',
+                  '기준: $_updatedPeriod  |  현재 ${now.hour}시  |  표시 ${visibleSpots.length}곳',
                   style: const TextStyle(fontSize: 12, color: Colors.white70),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '📍 현재 위치: $_currentDong ($_gpsStatus · ${_myLat.toStringAsFixed(4)},${_myLng.toStringAsFixed(4)})',
+                  '📍 현재 위치: $_currentDong ($_gpsStatus · ${_myLat.toStringAsFixed(4)}, ${_myLng.toStringAsFixed(4)})',
                   style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w500),
                 ),
                 const SizedBox(height: 4),
-                Text('☁️ $_weatherText',
-                    style: const TextStyle(
-                        fontSize: 13, color: Color(0xFF38BDF8))),
+                Text(
+                  '☁️ $_weatherText',
+                  style: const TextStyle(
+                      fontSize: 13, color: Color(0xFF38BDF8)),
+                ),
                 const SizedBox(height: 10),
-Wrap(
+                Wrap(
                   spacing: 8,
                   runSpacing: 6,
                   children: [
@@ -525,5 +547,105 @@ Wrap(
                       selectedColor: const Color(0xFF0284C7),
                     ),
                   ],
-                ),             
-                    FilterChip(
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _guList.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (context, index) {
+                      final gu = _guList[index];
+                      final isSelected = _selectedGu == gu;
+                      return ChoiceChip(
+                        label: Text(gu, style: const TextStyle(fontSize: 12)),
+                        selected: isSelected,
+                        onSelected: (_) => setState(() => _selectedGu = gu),
+                        selectedColor: const Color(0xFF0EA5E9),
+                        visualDensity: VisualDensity.compact,
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_isLoading) const LinearProgressIndicator(),
+          Expanded(
+            child: visibleSpots.isEmpty
+                ? const Center(
+                    child: Text(
+                      '조건에 맞는 거점이 없습니다.\n[저수요 숨김]을 끄거나 [인천전체]를 선택해 주세요.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white70),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: visibleSpots.length,
+                    itemBuilder: (context, index) {
+                      final spot = visibleSpots[index];
+                      return Card(
+                        color: const Color(0xFF1E293B),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        child: ExpansionTile(
+                          title: Text(
+                            '${index + 1}. ${spot.dong} · ${spot.name}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(
+                            '${spot.gu} · 내 위치에서 ${spot.distanceKm.toStringAsFixed(1)}km · 평균 ${spot.baseScore}점 · 숙박 x${spot.lodgingScore}',
+                            style: const TextStyle(
+                                fontSize: 12, color: Colors.white70),
+                          ),
+                          trailing: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                '${spot.finalScore.toStringAsFixed(0)}점',
+                                style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF38BDF8)),
+                              ),
+                              const Text(
+                                '주변동네분석',
+                                style: TextStyle(
+                                    fontSize: 10, color: Colors.greenAccent),
+                              ),
+                            ],
+                          ),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(12.0),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceAround,
+                                children: [
+                                  ElevatedButton.icon(
+                                    icon: const Icon(Icons.analytics, size: 18),
+                                    label: const Text('인근 동네 점수 비교'),
+                                    onPressed: () => _showNearbyAnalysis(spot),
+                                  ),
+                                  ElevatedButton.icon(
+                                    icon: const Icon(Icons.navigation,
+                                        size: 18, color: Colors.greenAccent),
+                                    label: const Text('네이버 길안내'),
+                                    onPressed: () => _openNaverMap(spot),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
