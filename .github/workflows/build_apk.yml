@@ -1,0 +1,45 @@
+name
+:
+Build Flutter APK
+
+Copy path
+
+on
+:
+
+Copy path
+
+push
+:
+
+Copy path
+
+branches
+:
+항목 2개
+
+Copy path
+workflow_dispatch
+:
+null
+
+Copy path
+
+jobs
+:
+
+Copy path
+
+build
+:
+
+Copy path
+runs-on
+:
+ubuntu-latest
+
+Copy path
+
+steps
+:
+항목 6개
