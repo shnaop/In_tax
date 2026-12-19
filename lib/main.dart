@@ -91,6 +91,12 @@ class _NearbySpotInfo {
   _NearbySpotInfo({required this.spot, required this.distFromSelected});
 }
 
+class _KmaGrid {
+  final int nx;
+  final int ny;
+  const _KmaGrid(this.nx, this.ny);
+}
+
 class DemandRadarPage extends StatefulWidget {
   const DemandRadarPage({super.key});
 
@@ -208,6 +214,43 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
     }
   }
 
+  // [추가] 기상청 공식 위도·경도 -> 격자 좌표(nx, ny) 자동 변환 함수 (LCC 투영)
+  _KmaGrid _convertToKmaGrid(double lat, double lng) {
+    const double re = 6371.00877; // 지구 반경(km)
+    const double grid = 5.0; // 격자 간격(km)
+    const double slat1 = 30.0; // 투영 위도1(degree)
+    const double slat2 = 60.0; // 투영 위도2(degree)
+    const double olon = 126.0; // 기준점 경도(degree)
+    const double olat = 38.0; // 기준점 위도(degree)
+    const double xo = 43.0; // 기준점 X좌표(GRID)
+    const double yo = 136.0; // 기준점 Y좌표(GRID)
+
+    const double degrad = pi / 180.0;
+    final double reGrid = re / grid;
+    final double slat1Rad = slat1 * degrad;
+    final double slat2Rad = slat2 * degrad;
+    final double olonRad = olon * degrad;
+    final double olatRad = olat * degrad;
+
+    double sn = tan(pi * 0.25 + slat2Rad * 0.5) / tan(pi * 0.25 + slat1Rad * 0.5);
+    sn = log(cos(slat1Rad) / cos(slat2Rad)) / log(sn);
+    double sf = tan(pi * 0.25 + slat1Rad * 0.5);
+    sf = pow(sf, sn) * cos(slat1Rad) / sn;
+    double ro = tan(pi * 0.25 + olatRad * 0.5);
+    ro = reGrid * sf / pow(ro, sn);
+
+    double ra = tan(pi * 0.25 + (lat * degrad) * 0.5);
+    ra = reGrid * sf / pow(ra, sn);
+    double theta = lng * degrad - olonRad;
+    if (theta > pi) theta -= 2.0 * pi;
+    if (theta < -pi) theta += 2.0 * pi;
+    theta *= sn;
+
+    final int nx = (ra * sin(theta) + xo + 0.5).floor();
+    final int ny = (ro - ra * cos(theta) + yo + 0.5).floor();
+    return _KmaGrid(nx, ny);
+  }
+
   Future<void> _fetchKmaWeather() async {
     try {
       final now = DateTime.now();
@@ -217,6 +260,7 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
           '${target.year}${target.month.toString().padLeft(2, '0')}${target.day.toString().padLeft(2, '0')}';
       final baseTime = '${target.hour.toString().padLeft(2, '0')}00';
 
+      final grid = _convertToKmaGrid(_myLat, _myLng);
       final encodedKey = _kmaKey.contains('%')
           ? _kmaKey.trim()
           : Uri.encodeComponent(_kmaKey.trim());
@@ -224,7 +268,7 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
       final uri = Uri.parse(
         'https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getUltraSrtNcst'
         '?serviceKey=$encodedKey&pageNo=1&numOfRows=20&dataType=JSON'
-        '&base_date=$baseDate&base_time=$baseTime&nx=56&ny=124',
+        '&base_date=$baseDate&base_time=$baseTime&nx=${grid.nx}&ny=${grid.ny}',
       );
 
       final res = await http.get(uri).timeout(const Duration(seconds: 8));
@@ -260,7 +304,7 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
           setState(() {
             _weatherWeight = w;
             _weatherText =
-                '$desc (${t1h.toStringAsFixed(1)}℃) · 가중치 x${w.toStringAsFixed(2)}';
+                '$desc (${t1h.toStringAsFixed(1)}℃) · 격자(${grid.nx},${grid.ny}) · x${w.toStringAsFixed(2)}';
           });
           return;
         }
@@ -359,7 +403,7 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
           controller: ctrl,
           decoration: const InputDecoration(
             hintText: '공공데이터포털 일반 인증키 입력',
-            helperText: '조회 일자는 자동 계산되므로 입력 불필요',
+            helperText: '조회 일자와 격자 좌표는 자동 계산됩니다',
           ),
         ),
         actions: [
