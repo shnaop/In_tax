@@ -36,6 +36,7 @@ class IncheonTaxiApp extends StatelessWidget {
 class DemandSpot {
   final String name;
   final String dong;
+  final String gu; // 구 정보 (JSON에 없어도 dong으로 자동 매핑)
   final double lat;
   final double lng;
   final double lodgingScore;
@@ -48,16 +49,33 @@ class DemandSpot {
   DemandSpot({
     required this.name,
     required this.dong,
+    required this.gu,
     required this.lat,
     required this.lng,
     required this.lodgingScore,
     required this.hourlyAvg,
   });
 
+  // 기존 JSON에 'gu' 필드가 없어도 동 이름으로 자동 분류
+  static String inferGu(String dong, String? rawGu) {
+    if (rawGu != null && rawGu.trim().isNotEmpty) return rawGu.trim();
+    if (RegExp(r'구월|간석|만수|장수|서창|운연|남촌|도림|논현|고잔|소래').hasMatch(dong)) return '남동구';
+    if (RegExp(r'주안|숭의|용현|학익|도화|문학|관교|제물포|인하').hasMatch(dong)) return '미추홀구';
+    if (RegExp(r'옥련|선학|연수|청학|동춘|송도').hasMatch(dong)) return '연수구';
+    if (RegExp(r'부평|산곡|청천|갈산|삼산|부개|일신|십정|굴포|동암').hasMatch(dong)) return '부평구';
+    if (RegExp(r'효성|계산|작전|서운|임학|용종|병방|방축|박촌|귤현|계양').hasMatch(dong)) return '계양구';
+    if (RegExp(r'석남|가정|신현|원창|가좌|검암|경서|연희|청라|검단|마전|당하|원당|불로|오류|왕길').hasMatch(dong)) return '서구';
+    if (RegExp(r'신포|연안|신흥|도원|율목|동인천|북성|송월|영종|운서|운남|운북|을왕|용유|공항').hasMatch(dong)) return '중구';
+    if (RegExp(r'만석|화수|송현|화평|창영|금곡|송림').hasMatch(dong)) return '동구';
+    return '기타';
+  }
+
   factory DemandSpot.fromJson(Map<String, dynamic> json) {
+    final dong = json['dong'] as String;
     return DemandSpot(
       name: json['name'],
-      dong: json['dong'],
+      dong: dong,
+      gu: inferGu(dong, json['gu'] as String?),
       lat: (json['lat'] as num).toDouble(),
       lng: (json['lng'] as num).toDouble(),
       lodgingScore: (json['lodging_score'] as num).toDouble(),
@@ -66,7 +84,6 @@ class DemandSpot {
   }
 }
 
-// 팝업에서 원본 distanceKm를 훼손하지 않기 위한 래퍼 클래스
 class _NearbySpotInfo {
   final DemandSpot spot;
   final double distFromSelected;
@@ -82,19 +99,36 @@ class DemandRadarPage extends StatefulWidget {
 }
 
 class _DemandRadarPageState extends State<DemandRadarPage> {
-  // 거리 페널티 가중치 (기존 2.0 -> 6.0으로 상향: 가까운 동네 우선 반영)
   static const double _distancePenaltyPerKm = 6.0;
   static const double _nearbyFilterRadiusKm = 5.0;
+  static const int _minDemandScore = 40; // 저수요 기준 점수
+
+  static const List<String> _guList = [
+    '인천전체',
+    '남동구',
+    '미추홀구',
+    '연수구',
+    '부평구',
+    '계양구',
+    '서구',
+    '중구',
+    '동구',
+  ];
 
   List<DemandSpot> _spots = [];
   String _updatedPeriod = '';
   double _myLat = 37.4562; // 기본: 인천 남동구 만수동
   double _myLng = 126.7261;
-  String _gpsStatus = '기본 위치 (만수동)';
+  String _currentDong = '만수동'; // 현재 위치 기준 가장 가까운 동
+  String _gpsStatus = '기본 위치';
   String _weatherText = '날씨 확인 전 (기본 가중치 1.0)';
   double _weatherWeight = 1.0;
   bool _isLoading = false;
-  bool _filterOnly5km = false; // 반경 5km 이내 필터 상태
+
+  // 필터 상태
+  String _selectedGu = '인천전체';
+  bool _filterOnly5km = false;
+  bool _hideLowDemand = true; // 기본값: 수요 낮은 동네 숨김
   String _kmaKey = '';
 
   @override
@@ -144,7 +178,7 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
     try {
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        setState(() => _gpsStatus = 'GPS 꺼짐 (기본 만수동 기준)');
+        setState(() => _gpsStatus = 'GPS 꺼짐');
         return;
       }
 
@@ -167,11 +201,10 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
       setState(() {
         _myLat = pos.latitude;
         _myLng = pos.longitude;
-        _gpsStatus =
-            'GPS 수신 중 (${_myLat.toStringAsFixed(4)}, ${_myLng.toStringAsFixed(4)})';
+        _gpsStatus = 'GPS 수신 중';
       });
     } catch (e) {
-      setState(() => _gpsStatus = 'GPS 오류 - 기본 만수동 기준');
+      setState(() => _gpsStatus = 'GPS 오류');
     }
   }
 
@@ -280,12 +313,24 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
         now.weekday == DateTime.sunday;
     final dayKey = isWeekend ? 'weekend' : 'weekday';
 
+    DemandSpot? nearestSpot;
+    double minDist = double.infinity;
+
     for (final s in _spots) {
       final hourMap = s.hourlyAvg[dayKey] as Map<String, dynamic>;
       s.baseScore = _getClosestHourScore(hourMap, now.hour);
       s.distanceKm = _calcDistanceKm(_myLat, _myLng, s.lat, s.lng);
       s.finalScore = (s.baseScore * s.lodgingScore * _weatherWeight) -
           (s.distanceKm * _distancePenaltyPerKm);
+
+      if (s.distanceKm < minDist) {
+        minDist = s.distanceKm;
+        nearestSpot = s;
+      }
+    }
+
+    if (nearestSpot != null) {
+      _currentDong = nearestSpot.dong;
     }
 
     _spots.sort((a, b) => b.finalScore.compareTo(a.finalScore));
@@ -335,7 +380,6 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
     );
   }
 
-  // [버그 수정 완료] 원본 spot.distanceKm를 덮어쓰지 않고 별도 거리 값 사용
   void _showNearbyAnalysis(DemandSpot selectedSpot) {
     final nearbySpots = _spots
         .where((s) => s.name != selectedSpot.name)
@@ -355,14 +399,14 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text('${selectedSpot.name} 주변 권역 분석'),
+        title: Text('${selectedSpot.dong} · ${selectedSpot.name}'),
         content: SizedBox(
           width: double.maxFinite,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '기준 거점: ${selectedSpot.name} (${selectedSpot.dong})\n(반경 7km 이내 주요 인접 거점 · 가까운 순)',
+                '기준 거점: ${selectedSpot.dong} (${selectedSpot.name})\n(반경 7km 이내 주요 인접 거점 · 가까운 순)',
                 style: const TextStyle(fontSize: 12, color: Colors.white70),
               ),
               const SizedBox(height: 12),
@@ -379,9 +423,9 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
                             color: const Color(0xFF334155),
                             margin: const EdgeInsets.only(bottom: 8),
                             child: ListTile(
-                              title: Text(nSpot.name),
+                              title: Text('${nSpot.dong} · ${nSpot.name}'),
                               subtitle: Text(
-                                '${nSpot.dong} · 거점 간 ${info.distFromSelected.toStringAsFixed(1)}km',
+                                '${nSpot.gu} · 거점 간 ${info.distFromSelected.toStringAsFixed(1)}km',
                               ),
                               trailing: Text(
                                 '${nSpot.finalScore.toStringAsFixed(0)}점',
@@ -418,10 +462,14 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    // 필터 상태에 따라 표시할 리스트 결정
-    final visibleSpots = _filterOnly5km
-        ? _spots.where((s) => s.distanceKm <= _nearbyFilterRadiusKm).toList()
-        : _spots;
+
+    // [통합 필터링] 인천전체/구 선택 + 반경 5km + 저수요 숨김
+    final visibleSpots = _spots.where((s) {
+      if (_selectedGu != '인천전체' && s.gu != _selectedGu) return false;
+      if (_filterOnly5km && s.distanceKm > _nearbyFilterRadiusKm) return false;
+      if (_hideLowDemand && s.baseScore < _minDemandScore) return false;
+      return true;
+    }).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -442,42 +490,65 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
         children: [
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
             color: const Color(0xFF1E293B),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '기준: $_updatedPeriod  |  현재 ${now.hour}시  |  거리 가중치 x$_distancePenaltyPerKm',
+                  '기준: $_updatedPeriod  |  현재 ${now.hour}시  |  표시 ${visibleSpots.length}곳',
                   style: const TextStyle(fontSize: 12, color: Colors.white70),
                 ),
                 const SizedBox(height: 4),
-                Text('📍 $_gpsStatus',
-                    style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w500)),
+                Text(
+                  '📍 현재 위치: $_currentDong ($_gpsStatus · ${_myLat.toStringAsFixed(4)}, ${_myLng.toStringAsFixed(4)})',
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w500),
+                ),
                 const SizedBox(height: 4),
                 Text('☁️ $_weatherText',
                     style: const TextStyle(
                         fontSize: 13, color: Color(0xFF38BDF8))),
                 const SizedBox(height: 10),
-                // 내 주변 반경 5km 이내 필터 버튼
-                Row(
+                // 1) 반경 5km + 저수요 동네 숨김 토글
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
-                    ChoiceChip(
-                      label: Text('전체 거점 (${_spots.length})'),
-                      selected: !_filterOnly5km,
-                      onSelected: (_) => setState(() => _filterOnly5km = false),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: Text(
-                        '내 반경 5km 이내 (${_spots.where((s) => s.distanceKm <= _nearbyFilterRadiusKm).length})',
-                      ),
+                    FilterChip(
+                      label: const Text('내 반경 5km 이내'),
                       selected: _filterOnly5km,
-                      onSelected: (_) => setState(() => _filterOnly5km = true),
+                      onSelected: (val) => setState(() => _filterOnly5km = val),
+                      selectedColor: const Color(0xFF0284C7),
+                    ),
+                    FilterChip(
+                      label: Text('저수요 숨김 (${_minDemandScore}점 미만)'),
+                      selected: _hideLowDemand,
+                      onSelected: (val) => setState(() => _hideLowDemand = val),
                       selectedColor: const Color(0xFF0284C7),
                     ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                // 2) 인천전체 / 구별 가로 스크롤 선택
+                SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _guList.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (context, index) {
+                      final gu = _guList[index];
+                      final isSelected = _selectedGu == gu;
+                      return ChoiceChip(
+                        label: Text(gu, style: const TextStyle(fontSize: 12)),
+                        selected: isSelected,
+                        onSelected: (_) => setState(() => _selectedGu = gu),
+                        selectedColor: const Color(0xFF0EA5E9),
+                        visualDensity: VisualDensity.compact,
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
@@ -487,7 +558,7 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
             child: visibleSpots.isEmpty
                 ? const Center(
                     child: Text(
-                      '현재 위치 반경 5km 이내에 등록된 거점이 없습니다.\n[전체 거점]을 눌러 확인해 주세요.',
+                      '조건에 맞는 거점이 없습니다.\n[저수요 숨김]을 끄거나 [인천전체]를 선택해 주세요.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white70),
                     ),
@@ -502,11 +573,11 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
                         margin: const EdgeInsets.only(bottom: 10),
                         child: ExpansionTile(
                           title: Text(
-                            '${index + 1}. ${spot.name} (${spot.dong})',
+                            '${index + 1}. ${spot.dong} · ${spot.name}',
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Text(
-                            '내 위치에서 ${spot.distanceKm.toStringAsFixed(1)}km · 평균 ${spot.baseScore}점 · 숙박 x${spot.lodgingScore}',
+                            '${spot.gu} · 내 위치에서 ${spot.distanceKm.toStringAsFixed(1)}km · 평균 ${spot.baseScore}점 · 숙박 x${spot.lodgingScore}',
                             style: const TextStyle(
                                 fontSize: 12, color: Colors.white70),
                           ),
