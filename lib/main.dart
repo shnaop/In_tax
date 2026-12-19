@@ -508,7 +508,7 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
                     style: const TextStyle(
                         fontSize: 13, color: Color(0xFF38BDF8))),
                 const SizedBox(height: 10),
-                Wrap(
+Wrap(
                   spacing: 8,
                   runSpacing: 6,
                   children: [
@@ -518,4 +518,12 @@ class _DemandRadarPageState extends State<DemandRadarPage> {
                       onSelected: (val) => setState(() => _filterOnly5km = val),
                       selectedColor: const Color(0xFF0284C7),
                     ),
+                    FilterChip(
+                      label: Text('저수요 숨김 (${_minDemandScore}점 미만)'),
+                      selected: _hideLowDemand,
+                      onSelected: (val) => setState(() => _hideLowDemand = val),
+                      selectedColor: const Color(0xFF0284C7),
+                    ),
+                  ],
+                ),             
                     FilterChip(
