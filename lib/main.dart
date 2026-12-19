@@ -41,6 +41,8 @@ class TaxiSpot {
   final int baseScore;
   double distanceKm;
   int demandScore;
+  int? apiFullCase;
+  int? apiRank;
 
   TaxiSpot({
     required this.name,
@@ -50,6 +52,8 @@ class TaxiSpot {
     required this.baseScore,
     this.distanceKm = 0.0,
     this.demandScore = 0,
+    this.apiFullCase,
+    this.apiRank,
   });
 }
 
@@ -62,6 +66,7 @@ class DemandHomePage extends StatefulWidget {
 
 class _DemandHomePageState extends State<DemandHomePage> {
   final TextEditingController _apiKeyController = TextEditingController();
+  final TextEditingController _ymdController = TextEditingController(text: '20220701');
 
   double _currentLat = 37.4480;
   double _currentLng = 126.7010;
@@ -95,7 +100,7 @@ class _DemandHomePageState extends State<DemandHomePage> {
   @override
   void initState() {
     super.initState();
-    _loadSavedApiKey();
+    _loadSavedPrefs();
     _recalculateSpots();
     _startGpsTracking();
   }
@@ -104,26 +109,30 @@ class _DemandHomePageState extends State<DemandHomePage> {
   void dispose() {
     _positionSubscription?.cancel();
     _apiKeyController.dispose();
+    _ymdController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadSavedApiKey() async {
+  Future<void> _loadSavedPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     final savedKey = prefs.getString('ictaxi_api_key') ?? '';
+    final savedYmd = prefs.getString('ictaxi_ymd') ?? '20220701';
     if (savedKey.isNotEmpty) {
       _apiKeyController.text = savedKey;
       setState(() {
         _apiStatus = '저장된 인증키 로드 완료';
       });
     }
+    _ymdController.text = savedYmd;
   }
 
   Future<void> _saveApiKey() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('ictaxi_api_key', _apiKeyController.text.trim());
+    await prefs.setString('ictaxi_ymd', _ymdController.text.trim());
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('인증키가 기기에 저장되었습니다.')),
+      const SnackBar(content: Text('인증키와 조회일자가 기기에 저장되었습니다.')),
     );
   }
 
@@ -224,7 +233,8 @@ class _DemandHomePageState extends State<DemandHomePage> {
 
     for (final spot in _spots) {
       spot.distanceKm = _haversineKm(_currentLat, _currentLng, spot.lat, spot.lng);
-      final rawScore = spot.baseScore + weatherBonus + nightBonus - (spot.distanceKm * 1.2);
+      final apiBonus = (spot.apiFullCase != null) ? (spot.apiFullCase! / 10).clamp(0, 15).round() : 0;
+      final rawScore = spot.baseScore + weatherBonus + nightBonus + apiBonus - (spot.distanceKm * 1.2);
       spot.demandScore = rawScore.clamp(10, 99).round();
     }
 
@@ -235,8 +245,14 @@ class _DemandHomePageState extends State<DemandHomePage> {
     }
   }
 
+  String _normalizeDong(String raw) {
+    // 예: "남동구 구월3동" -> "구월" 비교용 정규화
+    return raw.replaceAll(RegExp(r'[0-9동구시군읍면 ]'), '');
+  }
+
   Future<void> _fetchIncheonTaxiApi() async {
     final key = _apiKeyController.text.trim();
+    final ymd = _ymdController.text.trim().isEmpty ? '20220701' : _ymdController.text.trim();
     if (key.isEmpty) {
       setState(() {
         _apiStatus = '먼저 공공데이터 인증키를 입력해 주세요.';
@@ -246,28 +262,68 @@ class _DemandHomePageState extends State<DemandHomePage> {
 
     setState(() {
       _isApiLoading = true;
-      _apiStatus = '인천시 택시 통계 API 호출 중...';
+      _apiStatus = '인천시 택시 승차 집중지역 TOP50 호출 중...';
     });
 
     try {
       final encodedKey = key.contains('%') ? key : Uri.encodeComponent(key);
       final url = Uri.parse(
-        'https://apis.data.go.kr/6280000/ICTaxiStat/getTaxiConcentAreaInfo'
-        '?serviceKey=$encodedKey&pageNo=1&numOfRows=10&resultType=json',
+        'https://apis.data.go.kr/6280000/ICTaxiStat/TaxiIntensiveAreaInfo'
+        '?serviceKey=$encodedKey&pageNo=1&numOfRows=50&YMD=$ymd',
       );
 
-      final response = await http.get(url).timeout(const Duration(seconds: 10));
+      final response = await http.get(url).timeout(const Duration(seconds: 12));
+      final body = utf8.decode(response.bodyBytes);
 
       if (response.statusCode == 200) {
-        final body = utf8.decode(response.bodyBytes);
-        setState(() {
-          _apiStatus = 'API 연결 성공! (HTTP 200)';
-          _rawApiPreview = body.length > 400 ? '${body.substring(0, 400)}...' : body;
-        });
+        final decoded = jsonDecode(body);
+        final header = decoded['response']?['header'];
+        final resultCode = header?['resultCode']?.toString() ?? '';
+        final resultMsg = header?['resultMsg']?.toString() ?? '';
+        final itemsRaw = decoded['response']?['body']?['items'];
+
+        if (resultCode == '00' && itemsRaw is List) {
+          // 기존 API 매칭값 초기화
+          for (final spot in _spots) {
+            spot.apiFullCase = null;
+            spot.apiRank = null;
+          }
+
+          int matchedCount = 0;
+          for (final item in itemsRaw) {
+            final dongName = item['dongName']?.toString() ?? '';
+            final fullCase = int.tryParse(item['fullCase']?.toString() ?? '') ?? 0;
+            final rank = int.tryParse(item['rank']?.toString() ?? '');
+            final normApiDong = _normalizeDong(dongName);
+
+            for (final spot in _spots) {
+              final normSpotDong = _normalizeDong(spot.dong);
+              if (normApiDong.isNotEmpty &&
+                  (normSpotDong.contains(normApiDong) || normApiDong.contains(normSpotDong))) {
+                if (spot.apiFullCase == null || fullCase > spot.apiFullCase!) {
+                  spot.apiFullCase = fullCase;
+                  spot.apiRank = rank;
+                  matchedCount++;
+                }
+              }
+            }
+          }
+
+          setState(() {
+            _recalculateSpots();
+            _apiStatus = '연결 성공! (${itemsRaw.length}건 수신 · $matchedCount개 지점 반영)';
+            _rawApiPreview = body.length > 400 ? '${body.substring(0, 400)}...' : body;
+          });
+        } else {
+          setState(() {
+            _apiStatus = '응답 코드 $resultCode ($resultMsg)';
+            _rawApiPreview = body.length > 400 ? '${body.substring(0, 400)}...' : body;
+          });
+        }
       } else {
         setState(() {
           _apiStatus = '응답 오류 (HTTP ${response.statusCode}) - 키/URL 확인 필요';
-          _rawApiPreview = utf8.decode(response.bodyBytes);
+          _rawApiPreview = body.length > 400 ? '${body.substring(0, 400)}...' : body;
         });
       }
     } catch (e) {
@@ -387,12 +443,23 @@ class _DemandHomePageState extends State<DemandHomePage> {
                       ),
                     ),
                     const SizedBox(height: 8),
+                    TextField(
+                      controller: _ymdController,
+                      keyboardType: TextInputType.number,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: const InputDecoration(
+                        labelText: '조회일자 (YMD, 예: 20220701)',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(
                           child: ElevatedButton(
                             onPressed: _saveApiKey,
-                            child: const Text('인증키 저장'),
+                            child: const Text('설정 저장'),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -487,6 +554,9 @@ class _DemandHomePageState extends State<DemandHomePage> {
               itemCount: _spots.length,
               itemBuilder: (context, index) {
                 final spot = _spots[index];
+                final apiText = spot.apiFullCase != null
+                    ? '  ·  실차 ${spot.apiFullCase}건${spot.apiRank != null ? "(${spot.apiRank}위)" : ""}'
+                    : '';
                 return Card(
                   margin: const EdgeInsets.only(bottom: 10),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -527,7 +597,7 @@ class _DemandHomePageState extends State<DemandHomePage> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '${spot.dong}  ·  ${spot.distanceKm.toStringAsFixed(1)}km  ·  수요 ${spot.demandScore}점',
+                          '${spot.dong}  ·  ${spot.distanceKm.toStringAsFixed(1)}km  ·  수요 ${spot.demandScore}점$apiText',
                           style: const TextStyle(fontSize: 14, color: Color(0xFF94A3B8)),
                         ),
                         const SizedBox(height: 10),
