@@ -1,45 +1,39 @@
-name
-:
-Build Flutter APK
+name: Build Flutter APK
 
-Copy path
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
 
-on
-:
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-Copy path
+    steps:
+      - name: 코드 가져오기
+        uses: actions/checkout@v4
 
-push
-:
+      - name: Java 17 설치
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
 
-Copy path
+      - name: Flutter 설치
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
 
-branches
-:
-항목 2개
+      - name: 안드로이드 프로젝트 기본 구조 생성
+        run: flutter create . --org com.incheon.taxi
 
-Copy path
-workflow_dispatch
-:
-null
+      - name: 패키지 다운로드 및 APK 빌드
+        run: |
+          flutter pub get
+          flutter build apk --release
 
-Copy path
-
-jobs
-:
-
-Copy path
-
-build
-:
-
-Copy path
-runs-on
-:
-ubuntu-latest
-
-Copy path
-
-steps
-:
-항목 6개
+      - name: APK 파일 업로드
+        uses: actions/upload-artifact@v4
+        with:
+          name: incheon-taxi-demand-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
